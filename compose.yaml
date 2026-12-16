@@ -1,0 +1,59 @@
+name: agrivibes
+
+services:
+  fieldsat:
+    build: ./fieldsat
+    env_file: .env
+    restart: unless-stopped
+
+  market-mcp:
+    build: ./market-mcp
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agrivibe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agrivibe}
+      POSTGRES_DB: ${POSTGRES_DB:-agrivibe}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agrivibe}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      FIELDSAT_URL: http://fieldsat:8001/mcp
+      MARKET_MCP_URL: http://market-mcp:8002/mcp
+      DATABASE_URL: postgresql://${POSTGRES_USER:-agrivibe}:${POSTGRES_PASSWORD:-agrivibe}@postgres:5432/${POSTGRES_DB:-agrivibe}
+      LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-production}
+    depends_on:
+      fieldsat:
+        condition: service_healthy
+      market-mcp:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      AGRIVIBE_API: http://backend:8000
+      AGRIVIBE_BACKEND_MODE: lesson2
+      AGRIVIBE_TIMEOUT: "180"
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-7860}:7860"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
