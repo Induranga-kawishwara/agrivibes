@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     market_mcp = await load_market_mcp(settings.market_mcp_url, required=False)
     if market_mcp.available:
         print("MarketMCP tools:", ", ".join(tool.name for tool in market_mcp.tools))
-    store, checkpointer, exit_stack = create_store_and_checkpointer(settings.database_url)
+    store, checkpointer, exit_stack = await create_store_and_checkpointer(settings.database_url)
     app.state.store = store
     app.state.chat_service = build_chat_service(
         settings, fieldsat, market_mcp=market_mcp, store=store, checkpointer=checkpointer
@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         if exit_stack is not None:
-            exit_stack.close()
+            await exit_stack.aclose()
 
 
 app = FastAPI(
