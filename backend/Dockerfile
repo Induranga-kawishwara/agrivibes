@@ -25,6 +25,9 @@ COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.0.0@sha256:b4da35991627b
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /app/.venv /app/.venv
 COPY deploy/ssm_env.py /app/ssm_env.py
+# Case 7: the editable glossary. Edit data/glossary_si.json and rebuild, or mount over it.
+COPY data /app/data
+WORKDIR /app
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 HOME=/tmp \
     AWS_LWA_PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/health
 USER app
@@ -32,5 +35,5 @@ EXPOSE 8000
 # Used by Docker and Compose only. ECS and the ALB have their own health checks.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
-# One worker: conversation state (InMemorySaver) lives in this process only.
+# One worker: the tool cache and Ask First's open questions live in this process. Farmer memory is in Postgres.
 CMD ["python", "/app/ssm_env.py", "uvicorn", "agrivibe.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -16,7 +16,8 @@ SINGLISH_WORDS = frozenset({
     "mage", "kumbura", "kumbure", "pohara", "goviya", "wee", "wathura",
     "beheth", "mokadda", "kiyada", "vikunanna", "innawada", "karanna", "wahinawada",
 })
-NUMBER_OR_FIELD = re.compile(r"SL-PADDY-[A-Z0-9-]+|\b\d+(?:\.\d+)?\b")
+# Whole tokens, so "20" is not "found" inside "2026". Digits next to Sinhala letters still count.
+NUMBER_OR_FIELD = re.compile(r"SL-PADDY-[A-Z0-9-]+|(?<!\d)(?<!\d\.)\d+(?:\.\d+)?(?!\.?\d)")
 
 DEFAULT_GLOSSARY: dict[str, str] = {
     "paddy": "වී",
@@ -35,20 +36,25 @@ DEFAULT_GLOSSARY: dict[str, str] = {
 
 
 def load_glossary(path: str | Path | None = None) -> dict[str, str]:
-    """Loads the editable English->Sinhala farm glossary JSON, falling back to DEFAULT_GLOSSARY."""
+    """Loads the editable English->Sinhala farm glossary (GLOSSARY_PATH), or the built-in one.
+
+    A relative path is looked up from the working directory first, then from the backend folder, so
+    `data/glossary_si.json` works from `uv run` in backend/ and in the Docker image (WORKDIR /app).
+    """
     if path is None:
         return dict(DEFAULT_GLOSSARY)
     p = Path(path)
-    if not p.is_absolute():
-        p = Path(__file__).resolve().parents[3] / p
-    if not p.exists():
+    candidates = [p] if p.is_absolute() else [Path.cwd() / p, Path(__file__).resolve().parents[3] / p]
+    found = next((c for c in candidates if c.is_file()), None)
+    if found is None:
+        logger.warning("Glossary %s not found; using the built-in glossary.", path)
         return dict(DEFAULT_GLOSSARY)
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(found.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             return {str(k): str(v) for k, v in data.items()}
     except Exception as err:  # noqa: BLE001
-        logger.warning("Failed to load glossary from %s: %s", p, err)
+        logger.warning("Failed to load glossary from %s: %s", found, err)
     return dict(DEFAULT_GLOSSARY)
 
 
@@ -69,8 +75,8 @@ def extract_protected_tokens(text: str) -> list[str]:
 
 def verify_numbers_and_field_ids(english_text: str, translated_text: str) -> bool:
     """Returns True if every number and field ID in `english_text` appears in `translated_text`."""
-    tokens = extract_protected_tokens(english_text)
-    return all(token in translated_text for token in tokens)
+    found = set(extract_protected_tokens(translated_text))
+    return all(token in found for token in extract_protected_tokens(english_text))
 
 
 class LanguageLayer:

@@ -1,8 +1,10 @@
 """Wiring. Each function builds one object; FastAPI injects them into routes."""
 
 from functools import lru_cache
+from typing import Literal
 
 from fastapi import Request
+from langchain_core.vectorstores import VectorStore
 from langchain_pinecone import PineconeVectorStore
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
@@ -21,7 +23,7 @@ from agrivibe.agents.orchestrator.prompts import SYSTEM_PROMPT as ORCHESTRATOR_P
 from agrivibe.agents.weather import build_weather_agent
 from agrivibe.agents.weather.prompts import SYSTEM_PROMPT as WEATHER_PROMPT
 from agrivibe.config import Settings
-from agrivibe.core.cache import TTLCache, ToolCacheMiddleware
+from agrivibe.core.cache import ToolCacheMiddleware, TTLCache
 from agrivibe.core.guardrails import (
     advisory_guardrails,
     knowledge_guardrails,
@@ -104,9 +106,19 @@ def build_chat_service(
     market_mcp: MarketMCP | None = None,
     store=None,
     checkpointer=None,
+    vector_store: VectorStore | None = None,
+    reranker: Reranker | None | Literal["default"] = "default",
+    observability: Observability | None | Literal["default"] = "default",
 ) -> ChatService:
-    """Builds the specialists and the orchestrator that calls them."""
+    """Builds the specialists and the orchestrator that calls them, behind the ChatService.
+
+    The app and the evals both build AgriVibe here, so the evals test exactly what is deployed. The evals
+    pass their own vector store, no reranker and no observability; the app takes the defaults.
+    """
     model = create_chat_model(settings)
+    vector_store = vector_store if vector_store is not None else get_vector_store()
+    reranker = get_reranker() if reranker == "default" else reranker
+    observability = get_observability() if observability == "default" else observability
     cache_middleware = ToolCacheMiddleware(TTLCache(settings.tool_cache_ttl_s))
     specialist_guards = [cache_middleware, *specialist_guardrails(settings)]
     weather_agent = build_weather_agent(
@@ -121,9 +133,9 @@ def build_chat_service(
     )
     knowledge_agent = build_fieldoracle_agent(
         model,
-        get_vector_store(),
+        vector_store,
         k=settings.search_k,
-        reranker=get_reranker(),
+        reranker=reranker,
         middleware=[
             cache_middleware,
             *knowledge_guardrails(settings),
@@ -168,7 +180,7 @@ def build_chat_service(
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
     return ChatService(
         orchestrator,
-        observability=get_observability(),
+        observability=observability,
         tags=tags,
         store=store,
         ask_first=True,

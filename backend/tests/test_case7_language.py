@@ -90,3 +90,65 @@ def test_sinhala_chat_translates_round_trip_and_checks_numbers(client, vector_st
     assert r2["language"] == "si"
     assert "SL-PADDY-MINNERIYA received 46 mm rain." in r2["answer"]
     assert "Note: Returned in English" in r2["answer"]
+
+
+def test_mixed_and_unsure_messages():
+    assert detect_language("මගේ Minneriya field එකට rain වැටුනද?") == "si"
+    assert detect_language("mage kumbura Minneriya field, rain wahinawada?") == "si"
+    assert detect_language("kumbura") == "en"  # one word is not enough to be sure
+    assert detect_language("ok") == "en"
+    assert detect_language("") == "en"
+
+
+def test_shipped_glossary_file_is_used_and_editable(tmp_path, monkeypatch):
+    shipped = load_glossary("data/glossary_si.json")
+    assert len(shipped) >= 10
+
+    custom = tmp_path / "glossary.json"
+    custom.write_text('{"paddy": "වී (custom)"}', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert load_glossary("glossary.json") == {"paddy": "වී (custom)"}
+
+
+def test_a_translator_that_changes_a_number_fails_the_check():
+    english = "Expect 20 mm of rain on SL-PADDY-MINNERIYA in the next 48 hours."
+    changed = "SL-PADDY-MINNERIYA කුඹුරට ඉදිරි පැය 48 තුළ 25 mm වැස්සක් බලාපොරොත්තු වන්න."
+    kept = "SL-PADDY-MINNERIYA කුඹුරට ඉදිරි පැය 48 තුළ 20 mm වැස්සක් බලාපොරොත්තු වන්න."
+    assert verify_numbers_and_field_ids(english, changed) is False
+    assert verify_numbers_and_field_ids(english, kept) is True
+
+    async def changing(text, direction, glossary):
+        return changed
+
+    answer = asyncio.run(LanguageLayer(translator=changing, glossary_path=None).from_english(english, "si"))
+    assert answer.startswith(english)
+    assert "Note: Returned in English" in answer
+
+
+def test_agents_run_on_english_and_unchanged(client, vector_store):
+    fieldsat = asyncio.run(load_fake_fieldsat())
+    orch = ScriptedChatModel(replies=[AIMessage(content="Top dressing is due 30 days after sowing.")])
+    agent = build_orchestrator(
+        orch,
+        fieldsat,
+        build_weather_agent(ScriptedChatModel(replies=[]), fieldsat),
+        build_farm_context_agent(ScriptedChatModel(replies=[]), fieldsat),
+        build_fieldoracle_agent(ScriptedChatModel(replies=[]), vector_store),
+        build_advisory_agent(ScriptedChatModel(replies=[])),
+        checkpointer=InMemorySaver(),
+        store=InMemoryStore(),
+    )
+
+    async def translator(text, direction, glossary):
+        if direction == "to_en":
+            return "When is the first top dressing due?"
+        return "පළමු පොහොර යෙදීම වපුරා දින 30 කට පසු."
+
+    app.dependency_overrides[get_chat_service] = lambda: ChatService(
+        agent, language_layer=LanguageLayer(translator=translator, glossary_path=None)
+    )
+    body = chat(client, "පළමු පොහොර යෙදීම කවදාද?")
+
+    assert orch.received[0][-1].text == "When is the first top dressing due?"
+    assert body["language"] == "si"
+    assert "30" in body["answer"]

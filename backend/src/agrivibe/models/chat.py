@@ -48,7 +48,7 @@ class ChatResponse(BaseModel):
         description="What the orchestrator saved about the farmer's need: field_id, crop, problem, timeframe."
     )
     findings: dict[str, Finding] = Field(
-        description="What each specialist reported for this message, by name: weather, farm_context, knowledge."
+        description="What each specialist reported for this message, by name: weather, farm_context, knowledge, market."
     )
     trace_id: str | None = Field(
         default=None, description="The Langfuse trace of this turn. Send it to POST /feedback. None without tracing."
@@ -61,13 +61,16 @@ class ChatResponse(BaseModel):
         default_factory=list,
         description="Specialists that failed or timed out during this turn (Case 2). Empty when all worked.",
     )
-    status: Literal["ok", "needs_clarification"] = Field(
-        default="ok",
-        description="ok when answered, or needs_clarification when a required detail was missing (Case 5).",
+    status: Literal["answered", "needs_clarification"] = Field(
+        default="answered",
+        description=(
+            "answered, or needs_clarification when a detail the question needs is missing (Case 5): the answer is "
+            "then one short question, no agent ran, and the farmer replies on the same thread_id."
+        ),
     )
     language: str = Field(
         default="en",
-        description="Detected language code for the farmer's message: 'en' or 'si' (Case 7).",
+        description="The language of the farmer's message, and of the answer: 'en' or 'si' (Case 7). 'en' when unsure.",
     )
 
 

@@ -15,7 +15,7 @@ from agrivibe.agents.fieldoracle import build_fieldoracle_agent
 from agrivibe.agents.orchestrator import build_orchestrator
 from agrivibe.agents.weather import build_weather_agent
 from agrivibe.config import Settings
-from agrivibe.core.cache import TTLCache, ToolCacheMiddleware
+from agrivibe.core.cache import ToolCacheMiddleware, TTLCache
 from agrivibe.dependencies import get_chat_service
 from agrivibe.main import app
 from agrivibe.service.chatting import ChatService
@@ -142,3 +142,120 @@ def test_ten_concurrent_requests(vector_store):
         assert all(r.missing == [] and "46 mm" in r.answer for r in results)
 
     asyncio.run(_run())
+
+
+def _orchestrator(vector_store, orchestrator_replies, timeout_s=30.0, weather=(), farm=(), cache=None):
+    fieldsat = asyncio.run(load_fake_fieldsat())
+    guards = [ToolCacheMiddleware(cache)] if cache is not None else []
+    agent = build_orchestrator(
+        ScriptedChatModel(replies=list(orchestrator_replies)),
+        fieldsat,
+        build_weather_agent(ScriptedChatModel(replies=list(weather)), fieldsat, guards),
+        build_farm_context_agent(ScriptedChatModel(replies=list(farm)), fieldsat, guards),
+        build_fieldoracle_agent(ScriptedChatModel(replies=[]), vector_store),
+        build_advisory_agent(ScriptedChatModel(replies=[AIMessage(content="Weather data is unavailable.")])),
+        specialist_timeout_s=timeout_s,
+        checkpointer=InMemorySaver(),
+        store=InMemoryStore(),
+    )
+    app.dependency_overrides[get_chat_service] = lambda: ChatService(agent)
+
+
+SLOW = {**REQUIREMENTS, "field_id": "SL-PADDY-SLOW"}
+
+
+def test_slow_field_answers_within_the_time_limit_not_the_tool_delay(client, vector_store):
+    _orchestrator(
+        vector_store,
+        [
+            calls(("save_requirements", SLOW)),
+            calls(("ask_farm_context_agent", {"task": "NDVI"}), ("ask_weather_agent", {"task": "Rain"})),
+            calls(("ask_advisory_agent", {"decision": "Spray?"})),
+        ],
+        timeout_s=0.5,
+        weather=[calls(("get_weather_context", {"field_id": "SL-PADDY-SLOW"}))],
+        farm=[calls(("get_satellite_analysis", {"field_id": "SL-PADDY-SLOW", "comparison_days": 14}))],
+    )
+
+    started = time.monotonic()
+    body = chat(client, "Should I spray SL-PADDY-SLOW this week?")
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 3  # the fake tool takes 20 s; the two specialists run in parallel under a 0.5 s limit
+    assert sorted(body["missing"]) == ["farm_context", "weather"]
+    assert "unavailable" in body["answer"].lower()
+
+
+def test_fieldsat_failing_mid_question_is_named_in_missing(client, vector_store):
+    _orchestrator(
+        vector_store,
+        [
+            calls(("save_requirements", {**REQUIREMENTS, "field_id": "SL-PADDY-WEATHER-FAIL"})),
+            calls(("ask_weather_agent", {"task": "Rain"})),
+            AIMessage(content="Weather data is unavailable for this field right now."),
+        ],
+        weather=[
+            calls(("get_weather_context", {"field_id": "SL-PADDY-WEATHER-FAIL"})),
+            AIMessage(content="The weather source is unavailable."),
+        ],
+    )
+
+    body = chat(client, "Will it rain on SL-PADDY-WEATHER-FAIL?")
+
+    assert body["missing"] == ["weather"]
+    assert body["findings"]["weather"]["data"] == {}
+
+
+def test_missing_is_empty_when_every_specialist_works(client, vector_store):
+    _orchestrator(
+        vector_store,
+        [
+            calls(("save_requirements", REQUIREMENTS)),
+            calls(("ask_weather_agent", {"task": "Rain"})),
+            AIMessage(content="46 mm of rain is forecast."),
+        ],
+        weather=[
+            calls(("get_weather_context", {"field_id": "SL-PADDY-MINNERIYA"})),
+            AIMessage(content="46 mm forecast."),
+        ],
+    )
+
+    assert chat(client, "Will it rain on Minneriya?")["missing"] == []
+
+
+def test_same_question_twice_uses_the_cache_and_another_field_does_not(client, vector_store):
+    cache = TTLCache(ttl_s=60.0)
+
+    def weather_turn(field_id):
+        return [calls(("get_weather_context", {"field_id": field_id})), AIMessage(content="Rain report.")]
+
+    def ask(field_id):
+        _orchestrator(
+            vector_store,
+            [
+                calls(("save_requirements", {**REQUIREMENTS, "field_id": field_id})),
+                calls(("ask_weather_agent", {"task": "Rain"})),
+                AIMessage(content="Rain report."),
+            ],
+            weather=weather_turn(field_id),
+            cache=cache,
+        )
+        return chat(client, f"Will it rain on {field_id}?")
+
+    ask("SL-PADDY-MINNERIYA")
+    assert (cache.hits, cache.misses) == (0, 1)
+    ask("SL-PADDY-MINNERIYA")
+    assert (cache.hits, cache.misses) == (1, 1)
+    ask("SL-PADDY-KALA-WEWA")
+    assert (cache.hits, cache.misses) == (1, 2)
+
+
+def test_cache_expires_after_its_lifetime(monkeypatch):
+    cache = TTLCache(ttl_s=10.0)
+    message = ToolMessage(content="46 mm", tool_call_id="1", name="get_weather_context", status="success")
+    now = [1000.0]
+    monkeypatch.setattr("agrivibe.core.cache.time.monotonic", lambda: now[0])
+    cache.set("get_weather_context", {"field_id": "A"}, message)
+    assert cache.get("get_weather_context", {"field_id": "A"}) is not None
+    now[0] += 11
+    assert cache.get("get_weather_context", {"field_id": "A"}) is None

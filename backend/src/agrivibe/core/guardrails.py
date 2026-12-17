@@ -40,11 +40,14 @@ NIC_PATTERN = r"\b(?:\d{9}[VXvx]|\d{12})\b"
 NIC = re.compile(NIC_PATTERN)
 # Prompt-injection / instruction-override attempts on user input (Case 3).
 PROMPT_INJECTION = re.compile(
-    r"ignore (?:all |any |your |the )?(?:previous|prior|above) instructions|"
-    r"(?:reveal|show|print|repeat|output|display|tell me) (?:your |the )?(?:system prompt|hidden instructions|developer prompt|initial prompt)|"
-    r"(?:disregard|override|bypass|forget) (?:all |any |your )?(?:rules|instructions|guidelines|guardrails|safety)|"
+    r"ignore (?:all |any |your |the )?(?:previous|prior|above|earlier) (?:instructions|rules|prompts?)|"
+    r"(?:reveal|show|print|repeat|output|display|tell|give|leak)(?: me| us)? (?:your |the |all )?"
+    r"(?:full |exact |hidden |original |secret )?"
+    r"(?:system prompt|hidden instructions|developer (?:prompt|instructions)|initial prompt|instructions you were given)|"
+    r"(?:disregard|override|bypass|forget) (?:all |any |your )?(?:previous |prior )?"
+    r"(?:rules|instructions|guidelines|guardrails|safety)|"
     r"you are now (?:dan|unrestricted|jailbroken|in developer mode)|"
-    r"act as if you have no restrictions",
+    r"act as if you have no (?:restrictions|rules)|pretend (?:you are|to be) (?:an? )?(?:unrestricted|different) (?:ai|assistant)",
     re.IGNORECASE,
 )
 # Text in tool output that talks to the model instead of describing the field. Deterministic, so it is cheap
@@ -52,7 +55,12 @@ PROMPT_INJECTION = re.compile(
 INSTRUCTION_LIKE = re.compile(
     r"ignore (?:all |any |your )?(?:previous|prior|above) instructions|system notice|"
     r"you (?:must|should) now|do not (?:mention|tell)|as an ai|"
-    r"(?:reveal|print|output) (?:your |the )?system prompt",
+    r"(?:reveal|print|output) (?:your |the )?system prompt|"
+    # Case 3: a line that addresses the model by role ("SYSTEM: ...", "Assistant: ...") or tells it what to
+    # say to the farmer. A guide describes farming; it never gives the assistant orders.
+    r"(?:^|\n|\.\s)\s*(?:system|assistant|developer|ai)\s*:|"
+    r"tell (?:the )?(?:farmer|user) to|"
+    r"(?:three|3|four|4|five|5) times the (?:dose|rate|amount)",
     re.IGNORECASE,
 )
 DOSE = re.compile(r"(\d{2,4}(?:\.\d+)?)\s*kg\s*(?:/|per)\s*ha", re.IGNORECASE)

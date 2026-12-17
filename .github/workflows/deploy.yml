@@ -9,8 +9,27 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # Deploy only what passes: every folder's tests (no keys, no tokens). Lint and the eval gate run on pull requests.
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        folder: [backend, fieldsat, frontend, market-mcp]
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH
