@@ -65,3 +65,53 @@ def test_pending_and_failed_questions_are_shown_after_the_conversation():
 
     failed = messages.chat_messages([], failed=("Hi", "AgriVibe took too long."))
     assert failed[-1]["content"] == "⚠️ **No answer this time.** AgriVibe took too long."
+
+
+def test_a_market_answer_shows_the_agent_and_its_prices():
+    turn = Turn(
+        message="Price of Nadu?", answer="116 LKR/kg.", tools_called=["ask_market_agent"],
+        findings={"market": Finding(summary="Nadu was 116.", data={
+            "get_paddy_prices": {"variety": "Nadu", "unit": "LKR/kg", "latest_price_lkr_per_kg": 118.5, "prices": [{}]},
+        })},
+    )
+    parent, step = messages.trace(turn, 0)
+    assert parent["metadata"]["title"] == "Worked with 1 agent"
+    assert step["metadata"]["title"] == "Market agent"
+    assert "Latest price **118.5 LKR/kg**" in step["content"]
+
+
+def test_missing_specialists_are_named_under_the_answer():
+    turn = Turn(message="Q", answer="Wait.", tools_called=[], missing=["weather", "market"])
+    assert messages.turn_messages(turn, 0)[-1]["content"] == (
+        "Wait.\n\n⚠️ **Not available for this answer:** Weather, Market prices"
+    )
+
+
+def test_a_clarifying_question_a_refusal_and_a_translation_are_visible():
+    def titles(**fields):
+        turn = Turn(message="Q", answer="A", tools_called=[], **fields)
+        return [m["metadata"]["title"] for m in messages.turn_messages(turn, 0) if m.get("metadata")]
+
+    assert titles(status="needs_clarification") == ["Needs one more detail"]
+    assert titles(guardrails=["prompt_injection"]) == ["Stopped by the safety check"]
+    assert titles(language="si") == ["Sinhala message"]
+    assert titles() == []
+
+
+def test_a_source_shows_its_document_id_date_and_that_it_is_old():
+    old = Source(id="circular-2025-old-1a2b3c-0", source="circular_2025_old.pdf", page=1, text="Rs. 10,000",
+                 doc_id="circular-2025-old-1a2b3c", status="old", effective_from="2025-05-01")
+    turn = Turn(message="Q", answer="Rs. 10,000 [circular-2025-old-1a2b3c-0].", tools_called=["ask_knowledge_agent"],
+                findings={"knowledge": Finding(summary="", data={"found": True}, sources=[old])})
+    *_, answer, sources = messages.turn_messages(turn, 0)
+    assert answer["content"] == "Rs. 10,000 [1]."
+    assert "`circular-2025-old-1a2b3c` · effective 2025-05-01 · **old document**" in sources["content"]
+
+
+def test_two_documents_with_similar_names_keep_their_own_numbers():
+    def source(doc_id):
+        return Source(id=f"{doc_id}-0", source="fertiliser_subsidy_circular.pdf", page=1, text="", doc_id=doc_id)
+
+    sources = [source("fertiliser-subsidy-circular-2026-aaaaaa"), source("fertiliser-subsidy-circular-2025-old-bbbbbb")]
+    text = "New [fertiliser-subsidy-circular-2026-aaaaaa-0]. Old [fertiliser-subsidy-circular-2025-old-bbbbbb-0]."
+    assert messages.cite(text, sources) == "New [1]. Old [2]."

@@ -18,13 +18,14 @@ footer { display: none !important; }
 .app-sidebar .sidebar-content { flex: 1; display: flex; flex-direction: column; }
 .app-sidebar .sidebar-content > .column { flex: 1; }
 .block.app-farmer { margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--border-color-primary); }
-.app-farmer p { font-size: 0.8125rem; }
+.app-farmer p, .app-note p { font-size: 0.8125rem; }
+.app-note p { color: var(--body-text-color-subdued); }
 
 /* The chat column: one readable width, a header line, the chat, then the message box. */
 .app-main { max-width: 50rem; width: 100%; margin: 0 auto; padding: 0 1.5rem 1rem; }
 .block.app-header { padding: 1rem 0 0.75rem; border-bottom: 1px solid var(--border-color-primary); }
 .app-header p { margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--body-text-color-subdued); }
-.app-header strong { font-size: 0.9375rem; font-weight: 600; color: var(--body-text-color); }
+.app-header strong { font-size: 0.9375rem; line-height: 1.75; font-weight: 600; color: var(--body-text-color); }
 
 /* Messages: AgriVibe's replies sit on the page, the farmer's are a soft pill, copy buttons stay quiet. */
 .app-chat .message.bot { border: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
@@ -46,3 +47,11 @@ footer { display: none !important; }
 .app-main .form { background: transparent; }  /* Gradio's grey form wrapper, peeking at the card's corners */
 .app-composer textarea { font-size: 0.875rem; }
 .app-composer button { background: var(--button-primary-background-fill); color: var(--button-primary-text-color); }
+
+/* Phones: use the full width, and fit the greeting and every suggestion on one screen. */
+@media (max-width: 768px) {
+  .app-main { padding: 0 0 0.5rem; }
+  .app-chat .example { padding: 0.5rem 0.75rem; }
+  .app-chat .examples { gap: 0.5rem; padding: 0.25rem; }
+  .app-chat .placeholder-content { padding: 0; }
+}

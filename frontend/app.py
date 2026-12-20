@@ -46,6 +46,13 @@ def write_url(method: str) -> str:
 # Back and Forward change the URL without telling Gradio, so reload: on_load reads the URL again.
 RELOAD_ON_BACK = "() => { window.addEventListener('popstate', () => location.reload()); }"
 
+# On a phone the open sidebar covers the whole page. Gradio has no setting for that, so close it there.
+# setTimeout: the dropdown fires twice at once, and the second run must see the sidebar already closed.
+CLOSE_SIDEBAR_ON_PHONE = """() => {
+    if (window.matchMedia("(width <= 768px)").matches)
+        setTimeout(() => document.querySelector(".app-sidebar.open .toggle-button")?.click());
+}"""
+
 with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     # The open conversation's id. The URL is its source of truth; this copy is a hidden Textbox,
     # not gr.State, because gr.State never reaches the browser, and the JS below needs to read it.
@@ -62,17 +69,26 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
         )
         delete = gr.Button("Delete conversation", variant="stop", size="sm", visible=settings.BACKEND_MODE != "lesson2")
         gr.Markdown(
-            "Lesson 2: chat history stays in this page until you reload. Backend memory is lost on task replacement.",
-            visible=settings.BACKEND_MODE == "lesson2",
+            "This chat clears when you reload the page. AgriVibe still remembers your field, variety and sowing "
+            "date. To delete them, say *forget everything about me*.",
+            visible=settings.BACKEND_MODE == "lesson2", elem_classes="app-note",
         )
-        gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
+        # lesson2 mode has no login, so the page lets you act as one of a few demo farmers.
+        farmer = gr.Dropdown(
+            label="Demo farmer", choices=settings.DEMO_FARMERS, value=settings.LESSON2_USER_ID,
+            visible=settings.BACKEND_MODE == "lesson2", elem_classes="app-farmer",
+        )
+        gr.Markdown(
+            page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer",
+            visible=settings.BACKEND_MODE != "lesson2",
+        )
 
     with gr.Column(scale=1, elem_classes="app-main"):  # the chat column, centred at a readable width
         top = gr.Markdown(page.header(None, None, None), elem_classes="app-header")
         alert = gr.Markdown(visible=False, elem_classes="app-alert")
         chat = gr.Chatbot(
             show_label=False,
-            placeholder=page.greeting(settings.FARMER_NAME),
+            placeholder=page.greeting("" if settings.BACKEND_MODE == "lesson2" else settings.FARMER_NAME),
             examples=[{"text": suggestion} for suggestion in settings.SUGGESTIONS],
             buttons=["copy"],
             feedback_options=("Like", "Dislike"),  # 👍/👎 → Langfuse user_feedback score (Lesson 3)
@@ -92,7 +108,7 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
     conversation = [chat, thread_id, turns, top, threads]
     answer_event = {
         "fn": chat_handlers.answer,
-        "inputs": [question, thread_id, turns],
+        "inputs": [question, thread_id, turns, farmer],
         "outputs": conversation,
         "concurrency_limit": 10,  # Gradio's default is 1: a second tab would wait for the first one's answer
         "show_progress": "hidden",  # the pending thought in the chat already shows the progress
@@ -104,12 +120,16 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
 
     # Opening the page settles the URL in place (a deleted thread drops out), adding no history.
     demo.load(conversations.on_load, outputs=[alert, *conversation], **quiet).then(None, thread_id, js=write_url("replaceState"))
+    for shown in (demo.load, new.click, farmer.input, threads.input):
+        shown(None, js=CLOSE_SIDEBAR_ON_PHONE)
     # Every later change of conversation is a new history entry, so Back returns to it.
     thread_id.change(None, thread_id, js=write_url("pushState"))
-    box.submit(chat_handlers.ask, [box, turns], [box, chat, question], queue=False).success(**answer_event)
-    chat.example_select(chat_handlers.suggest, turns, [box, chat, question], queue=False).success(**answer_event)
+    typed = box.submit(chat_handlers.ask, [box, turns], [box, chat, question], queue=False).success(**answer_event)
+    picked = chat.example_select(chat_handlers.suggest, turns, [box, chat, question], queue=False).success(**answer_event)
     chat.like(chat_handlers.feedback, turns, None, queue=False)
     new.click(conversations.fresh, outputs=conversation, queue=False, **quiet)
+    # Another farmer starts a new chat, and an answer still on its way to the last one is dropped.
+    farmer.input(conversations.fresh, outputs=conversation, queue=False, cancels=[typed, picked], **quiet)
     threads.input(conversations.open_thread, threads, conversation, **quiet)
     delete.click(
         conversations.delete_thread,

@@ -110,3 +110,28 @@ def test_search_tool_cites_doc_id_and_date_and_says_when_nothing_matches(vector_
 
     past = search.invoke({"query": "What was the subsidy rate last season?"})
     assert "doc_id: old, effective_from: 2025-05-01, status: old" in past
+
+
+def test_chat_returns_the_cited_passage_with_its_document_id_and_date(client, vector_store):
+    from langchain_core.documents import Document
+    from langchain_core.messages import AIMessage
+
+    from tests.test_chat import calls, chat, use_orchestrator
+
+    passage = "circular-2025-old-1a2b3c-0"
+    vector_store.add_documents([Document(id=passage, page_content="Rate was Rs. 10,000.", metadata={
+        "source": "circular_2025_old.pdf", "page": 1.0, "category": "policy", "doc_id": "circular-2025-old-1a2b3c",
+        "status": "old", "effective_from": "2025-05-01",
+    })])
+    use_orchestrator(
+        vector_store,
+        orchestrator=[calls(("ask_knowledge_agent", {"question": "Rate last season?"})), AIMessage(content=f"Rs. 10,000 [{passage}].")],
+        knowledge=[
+            calls(("search_knowledge", {"query": "subsidy rate last season"})),
+            calls(("CitedAnswer", {"found": True, "sentences": [{"sentence": "Rs. 10,000.", "citations": [passage]}]})),
+        ],
+    )
+
+    (source,) = chat(client, "What was the subsidy rate last season?")["sources"]
+
+    assert (source["doc_id"], source["effective_from"], source["status"]) == ("circular-2025-old-1a2b3c", "2025-05-01", "old")

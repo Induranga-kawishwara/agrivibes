@@ -78,6 +78,7 @@ class ChatService:
             if self.observability is not None and trace_id is not None:
                 self.observability.record_events(trace_id, events)
             result = result or {}
+            findings = result.get("findings") or {}
             return ChatResponse(
                 message=shown_message,
                 user_id=user_id,
@@ -85,7 +86,8 @@ class ChatService:
                 answer=redact_pii(answer) if self.guardrails_enabled else answer,
                 tools_called=tools_called(current_turn(result["messages"])) if result else [],
                 requirements=result.get("requirements"),
-                findings=result.get("findings") or {},
+                findings=findings,
+                sources=findings.get("knowledge", {}).get("sources", []),
                 trace_id=trace_id,
                 guardrails=sorted({name for name, _ in events}),
                 missing=result.get("missing") or [],

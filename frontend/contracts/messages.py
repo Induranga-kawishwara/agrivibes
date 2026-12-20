@@ -38,6 +38,24 @@ def trace(turn: Turn, n: int) -> list[dict]:
     return steps
 
 
+def notes(turn: Turn) -> list[dict]:
+    """What happened around the agents: a safety refusal, a question back, or a translation."""
+    found = []
+    if "prompt_injection" in turn.guardrails:
+        found.append(thought("Stopped by the safety check", "No agent was asked.", status="done"))
+    if turn.status == "needs_clarification":
+        found.append(thought("Needs one more detail", "No agent was asked yet. Reply below to continue.", status="done"))
+    if turn.language == "si":
+        found.append(thought("Sinhala message", "Translated to English for the agents.", status="done"))
+    return found
+
+
+def unavailable(turn: Turn) -> str:
+    """The line under an answer that names the specialists that failed or timed out. Empty when all worked."""
+    names = [FINDING_TITLES.get(name, name) for name in turn.missing]
+    return f"\n\n⚠️ **Not available for this answer:** {', '.join(names)}" if names else ""
+
+
 def source_list(turn: Turn) -> list[dict]:
     """The document passages the answer cites, as one closed thought after it."""
     if not turn.sources:
@@ -47,15 +65,18 @@ def source_list(turn: Turn) -> list[dict]:
         score = f" · relevance {source.rerank_score:.2f}" if source.rerank_score is not None else ""
         text = " ".join(source.text.split())  # one line, so it stays inside its quote
         quote = text if len(text) <= 220 else text[:220].rsplit(" ", 1)[0] + "…"
-        lines.append(f"{number}. **{source.source}**, page {source.page}{score}\n\n   > {quote}")
+        dated = f" · effective {source.effective_from}" if source.effective_from else ""
+        old = " · **old document**" if source.status == "old" else ""
+        document = f"\n\n   `{source.doc_id}`{dated}{old}" if source.doc_id else ""
+        lines.append(f"{number}. **{source.source}**, page {source.page}{score}{document}\n\n   > {quote}")
     title = f"Used {len(turn.sources)} source{'s' if len(turn.sources) != 1 else ''}"
     return [thought(title, "\n\n".join(lines), status="done")]
 
 
 def turn_messages(turn: Turn, n: int) -> list[dict]:
     """One turn: the farmer's question, how AgriVibe worked it out, its answer, and its sources."""
-    answer = {"role": "assistant", "content": cite(turn.answer, turn.sources)}
-    return [{"role": "user", "content": turn.message}, *trace(turn, n), answer, *source_list(turn)]
+    answer = {"role": "assistant", "content": cite(turn.answer, turn.sources) + unavailable(turn)}
+    return [{"role": "user", "content": turn.message}, *notes(turn), *trace(turn, n), answer, *source_list(turn)]
 
 
 def answer_turns(turns: list[Turn]) -> dict[int, int]:

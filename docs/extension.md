@@ -22,6 +22,10 @@ all; they never pick a specialist. The baseline guardrails and `evals/gate.toml`
 other choices also stay: a single backend worker, and the response shape. Every change to the shape is a new
 field with a default.
 
+**What the farmer sees.** The page shows each new state with its answer: "Not available for this answer" (`missing`),
+"Needs one more detail" (`status`), "Stopped by the safety check" (`guardrails`), "Sinhala message" (`language`),
+and the sources.
+
 ---
 
 ## Case 1: The Fifth Specialist
@@ -181,7 +185,9 @@ check (`DoseRangeCheck`, 150 kg/ha) is the last line, and it only covers fertili
   quick indexed lookup.
 
 **Known limitation.** `DELETE /memory/{user_id}` has no authentication: anyone who can reach the backend can
-delete any farmer's memory. In this deployment only the frontend is public, and the frontend has no delete button.
+delete any farmer's memory. In this deployment only the frontend is public. Its *Demo farmer* picker is not a login
+either: any visitor can act as a listed demo farmer, read that farmer's memory, and delete it with "forget
+everything about me". Real use needs authentication.
 
 ---
 
@@ -242,6 +248,7 @@ confidence.
   "last season", "previous", "old", "past").
 - **Citations.** Every passage header carries `doc_id`, `effective_from` and `status`. The FieldOracle prompt says
   to label old passages with their date, and to state both when two current documents disagree (stretch).
+  `/chat` returns the cited documents in `sources`, and the page lists them with their date and an "old document" mark.
 - **Not covered.** If nothing matches, `found=false`, and the answer says the documents do not cover it.
 - `scripts/index_documents.py` uploads every PDF with the right status and date.
 

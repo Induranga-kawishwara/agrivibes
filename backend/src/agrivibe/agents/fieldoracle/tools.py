@@ -2,6 +2,7 @@ import re
 
 from langchain.tools import BaseTool, tool
 from langchain_core.documents import Document
+from langchain_core.messages import BaseMessage, ToolMessage
 from langchain_core.vectorstores import VectorStore
 
 from agrivibe.core.reranker import Reranker
@@ -26,6 +27,31 @@ def format_passages(docs: list[Document]) -> str:
         header = f"[{doc.id}] {meta['source']} (doc_id: {doc_id}, effective_from: {effective_from}, status: {status}), page {meta['page']}"
         blocks.append(header + "\n" + doc.page_content)
     return "\n\n".join(blocks)
+
+
+def cited_sources(messages: list[BaseMessage], citations: list[str]) -> list[dict]:
+    """The passages an answer cites, with document id and date, so the page can show them (Case 6)."""
+    found = {
+        doc.id: doc
+        for message in messages
+        if isinstance(message, ToolMessage) and message.name == "search_knowledge"
+        for doc in message.artifact or []
+    }
+    return [
+        {
+            "id": doc.id,
+            "source": doc.metadata["source"],
+            "page": int(doc.metadata["page"]),  # Pinecone returns numbers as floats
+            "category": doc.metadata["category"],
+            "doc_id": doc.metadata.get("doc_id"),
+            "status": doc.metadata.get("status", "current"),
+            "effective_from": doc.metadata.get("effective_from"),
+            "text": doc.page_content,
+            "rerank_score": doc.metadata.get("rerank_score"),
+        }
+        for citation in citations
+        if (doc := found.get(citation)) is not None
+    ]
 
 
 def make_search_tool(vector_store: VectorStore, k: int, reranker: Reranker | None = None) -> BaseTool:

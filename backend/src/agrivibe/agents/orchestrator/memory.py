@@ -37,6 +37,7 @@ class Finding(TypedDict):
     """One specialist's report: a summary to read, and the data it is based on."""
 
     summary: str
+    sources: NotRequired[list[dict[str, Any]]]  # knowledge only: the passages it cites, for the page
     data: dict[str, Any]  # FieldSat's reply, MarketMCP's reply, or FieldOracle's found and citations; empty if failed
 
 

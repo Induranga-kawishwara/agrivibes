@@ -11,17 +11,28 @@ STEPS = {
     "ask_weather_agent": "Weather agent",
     "ask_farm_context_agent": "Farm context agent",
     "ask_knowledge_agent": "Knowledge agent",
+    "ask_market_agent": "Market agent",
     "ask_advisory_agent": "Advisory agent",
+    "get_my_memory": "Read what it remembers about you",
+    "forget_my_memory": "Deleted what it remembered about you",
 }
 # Which finding each specialist leaves behind. Advisory leaves none: its work is the answer.
-FINDING_OF = {"ask_weather_agent": "weather", "ask_farm_context_agent": "farm_context", "ask_knowledge_agent": "knowledge"}
-FINDING_TITLES = {"weather": "Weather", "farm_context": "Farm context", "knowledge": "Knowledge"}
+FINDING_OF = {
+    "ask_weather_agent": "weather",
+    "ask_farm_context_agent": "farm_context",
+    "ask_knowledge_agent": "knowledge",
+    "ask_market_agent": "market",
+}
+FINDING_TITLES = {"weather": "Weather", "farm_context": "Farm context", "knowledge": "Knowledge", "market": "Market prices"}
 
-# A citation the knowledge agent leaves in its text: [cg-06-fertiliser-…-5] or [cg-06-…-5, cg-07-…-2].
-CITATION = re.compile(r"\s*\[([a-z]+-\d+[\w-]*(?:,\s*[a-z]+-\d+[\w-]*)*)\]")
+# A passage id: the document's id (its name and six hex digits), then the passage's number.
+PASSAGE = r"[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{6}-\d+"
+# A citation the knowledge agent leaves in its text: [paddy-cultivation-guide-a29d87-3], the shorter
+# [cg-06-fertiliser-…-5], or several of them separated by commas.
+CITATION = re.compile(rf"\s*\[((?:{PASSAGE}|[a-z]+-\d+[\w-]*)(?:,\s*(?:{PASSAGE}|[a-z]+-\d+[\w-]*))*)\]")
 
 # Data keys that are shown elsewhere (the sources) or say nothing to a farmer.
-HIDDEN_KEYS = {"field_id", "citations", "found"}
+HIDDEN_KEYS = {"field_id", "citations", "found", "unit"}
 
 
 def guide(identifier: str) -> str:
@@ -34,7 +45,8 @@ def cite(text: str, sources: list[Source]) -> str:
     numbers: dict[str, int] = {}
     for number, source in enumerate(sources, 1):
         numbers.setdefault(source.id, number)
-        numbers.setdefault(guide(source.source), number)
+        if re.match(r"[a-z]+-\d", guide(source.source)):  # a guide code such as CG-06 names one document
+            numbers.setdefault(guide(source.source), number)
 
     def markers(match: re.Match) -> str:
         labels = []
@@ -52,6 +64,8 @@ def metric(key: str, value) -> tuple[str, str]:
     unit = ""
     if key.endswith("_mm"):
         key, unit = key[:-3], " mm"
+    elif key.endswith("_lkr_per_kg"):
+        key, unit = key[: -len("_lkr_per_kg")], " LKR/kg"
     elif key.endswith("_percentage"):
         key, unit = key[: -len("_percentage")], "%"
     label = re.sub(r"\bndvi\b", "NDVI", key.replace("_", " ").capitalize(), flags=re.IGNORECASE)
@@ -75,9 +89,12 @@ def status(finding: Finding) -> str:
 
 def evidence(finding: Finding, sources: list[Source]) -> str:
     """A specialist's summary, then its numbers on one line."""
+    data = {}
+    for key, value in finding.data.items():  # the Market Agent groups its data by tool: show what each returned
+        data |= value if isinstance(value, dict) else {key: value}
     numbers = [
         "{} **{}**".format(*metric(key, value))
-        for key, value in finding.data.items()
+        for key, value in data.items()
         if key not in HIDDEN_KEYS and not isinstance(value, dict | list)
     ]
     text = cite(finding.summary, sources)

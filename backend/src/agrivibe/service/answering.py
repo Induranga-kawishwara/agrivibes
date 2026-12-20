@@ -69,6 +69,9 @@ def to_source(doc: Document) -> Source:
         source=meta["source"],
         page=meta["page"],
         category=meta["category"],
+        doc_id=meta.get("doc_id"),
+        status=meta.get("status", "current"),
+        effective_from=meta.get("effective_from"),
         text=doc.page_content,
         rerank_score=meta.get("rerank_score"),
     )

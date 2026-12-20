@@ -48,11 +48,15 @@ The UI needs no API keys; the backend holds them. `.env` has:
 | `AGRIVIBE_API` | `http://127.0.0.1:8000` | Where the backend runs |
 | `AGRIVIBE_TIMEOUT` | `180` | Seconds to wait for one chat turn. Decision questions can take two minutes |
 | `FARMER_ID`, `FARMER_NAME` | `frm_7f3a9c2e`, `Nimal Perera` | **Keep these the same as in `agrivibe-be`'s `.env`.** Shown on the page and written to the log, never sent |
+| `AGRIVIBE_DEMO_FARMERS` | `farmer-101,farmer-102` | `lesson2` mode only: extra demo farmers in the sidebar's picker, comma-separated |
 | `GRADIO_SERVER_NAME` | `127.0.0.1` | Read by Gradio itself. Set `0.0.0.0` inside a container |
 
 ### Who the farmer is
 
-The UI never tells the backend who is asking. The backend decides that on the server, from its
+In `lesson2` mode the page sends the farmer picked under **Demo farmer**. Changing it starts a new chat.
+This is not a login: any visitor can pick any listed farmer.
+
+In `fullstack` mode the UI never tells the backend who is asking. The backend decides that on the server, from its
 own `.env`, in one function (`current_farmer()`) where a real auth service would plug in later.
 This repo keeps a copy of the same `FARMER_ID`, synced by hand, only to show the farmer's name on
 the page and to label its logs. If the two drift, only this page's label is wrong: every thread
@@ -80,7 +84,8 @@ save. Both commands apply the same theme.
 ## What the page does
 
 Everything on the page is a stock Gradio component, themed. There is no custom HTML; the only
-JavaScript keeps the URL in step with the open conversation and confirms a delete.
+JavaScript keeps the URL in step with the open conversation, confirms a delete and closes the sidebar
+on phones.
 
 - **Conversations in the sidebar** (`gr.Sidebar`, `gr.Radio`). Every conversation is saved by the
   backend in Postgres; click one to reopen it. **Delete conversation** asks to confirm first.
@@ -93,12 +98,14 @@ JavaScript keeps the URL in step with the open conversation and confirms a delet
   - *Worked with 4 agents (45s)* opens into one nested thought per step the orchestrator took:
     the fields it looked up, what it saved to memory, and each specialist with its summary and
     numbers. A specialist that failed is named next to the title: *No data from Farm context*.
-  - *Used 3 sources* lists the cited passages with their page, rerank score and a quote.
+  - *Used 3 sources* lists the cited passages with their page, document id, effective date, an
+    *old document* mark when it applies, rerank score and a quote.
     Citations in the answer become `[1]`, `[2]`, matching that list.
+  - *Not available for this answer* names the information that was missing.
+  - *Needs one more detail*, *Stopped by the safety check* and *Sinhala message* mark those turns.
 - **While the agents work**, a pending thought with a spinner shows in the chat.
-- **Suggestions** (`gr.Chatbot(examples=...)`) on the empty chat send a question straight away,
-  including the demo fields that fail on purpose.
-- **Light and dark mode** follow the system.
+- **Suggestions** (`gr.Chatbot(examples=...)`) on the empty chat send a question straight away.
+- **Light and dark mode** follow the system. On a phone the sidebar starts closed.
 
 The terminal gets one JSON line per turn:
 
@@ -166,11 +173,14 @@ Imports run one way: `app → handlers → api + contracts`. Nothing imports `ap
 |---|---|
 | Is my Minneriya paddy field stressed? | Farm context and Weather, both OK |
 | Should I spray fungicide on my Minneriya field this week? | All four specialists, Advisory last. Up to two minutes |
+| Should I spray? | *Needs one more detail*, with one question |
+| What was the price of Nadu rice last week? | Market agent, with a made-up price |
+| මගේ Minneriya කුඹුරට වැස්ස කොහොමද? | *Sinhala message*, with the answer in Sinhala |
 | Is field SL-PADDY-SAT-FAIL stressed? | Farm context: **No data**; the answer says the satellite timed out |
 | Has it rained much on field SL-PADDY-WEATHER-FAIL? | Weather: **No data** |
-| Should I apply urea on field SL-PADDY-SLOW this week? | Works, about 20 s slower |
+| Should I apply urea on field SL-PADDY-SLOW this week? | *Not available for this answer* when the field takes longer than `SPECIALIST_TIMEOUT_S` |
 
-Then click **New conversation** and ask "Has it rained on my field?". The backend remembers your
+Then click **New chat** and ask "Has it rained on my field?". The backend remembers your
 field from earlier conversations, so it answers without asking which field.
 
 ## Test

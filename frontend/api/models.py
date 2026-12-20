@@ -11,7 +11,7 @@ the page is up to the presenters.
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Source(BaseModel):
@@ -21,6 +21,9 @@ class Source(BaseModel):
     source: str
     page: int
     text: str
+    doc_id: str | None = None
+    status: str = "current"  # or "old": an outdated document, used for questions about the past
+    effective_from: str | None = None
     rerank_score: float | None = None
 
 
@@ -51,6 +54,12 @@ class Turn(BaseModel):
     requirements: dict[str, str] | None = None
     findings: dict[str, Finding] = {}
     seconds: float = 0.0
+    # POST /chat sends the cited passages beside the findings; the full-stack backend sends them inside.
+    cited: list[Source] = Field(default=[], validation_alias="sources")
+    missing: list[str] = []  # specialists that failed or timed out
+    status: str = "answered"  # or "needs_clarification": the answer is a question, and no agent ran
+    language: str = "en"  # or "si"
+    guardrails: list[str] = []
     trace_id: str | None = None  # the Langfuse trace of this turn, for 👍/👎 (Lesson 3)
 
     @property
@@ -61,7 +70,7 @@ class Turn(BaseModel):
     @property
     def sources(self) -> list[Source]:
         """Every passage the turn's specialists cited, in order. The page numbers them from 1."""
-        return [source for finding in self.findings.values() for source in finding.sources]
+        return self.cited or [source for finding in self.findings.values() for source in finding.sources]
 
 
 class ChatReply(Turn):

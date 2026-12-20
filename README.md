@@ -83,17 +83,19 @@ Required: `OPENAI_API_KEY`, `PINECONE_API_KEY`, `COPERNICUS_CLIENT_ID`, `COPERNI
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `agrivibe`, `change-me`, `agrivibe` | 4 | The Compose Postgres service, and the `DATABASE_URL` built from them |
 | `MAX_CLARIFICATIONS` | `2` | 5 | Clarifying questions in a row before AgriVibe answers anyway. 0 to 5 |
 | `GLOSSARY_PATH` | `data/glossary_si.json` | 7 | The editable English–Sinhala farm glossary |
+| `AGRIVIBE_DEMO_FARMERS` | `farmer-101,farmer-102` | 4 | Extra demo farmers in the frontend's picker, comma-separated |
 
 An invalid value (for example `SPECIALIST_TIMEOUT_S=0`) stops the backend at startup with a validation error
 that names the setting.
 
 ## New API surface
 
-`POST /chat` returns three new fields:
+`POST /chat` returns four new fields:
 
 - `missing`: the specialists that failed or timed out this turn.
 - `status`: `answered`, or `needs_clarification`.
 - `language`: `en` or `si`.
+- `sources`: the documents the answer cites, with file, page, `doc_id`, `status`, `effective_from` and a quote.
 
 | Route | Case | What it does |
 |---|---|---|

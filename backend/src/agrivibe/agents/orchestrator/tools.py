@@ -14,6 +14,7 @@ from langchain.messages import ToolMessage
 from langchain.tools import BaseTool, ToolRuntime, tool
 from langgraph.types import Command
 
+from agrivibe.agents.fieldoracle.tools import cited_sources
 from agrivibe.agents.fieldsat import FieldContext
 from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, Finding, Requirements
 from agrivibe.core.guardrails import record
@@ -237,6 +238,7 @@ def make_specialist_tools(
             finding = Finding(
                 summary=text if answer.found and text else "The knowledge base does not cover this.",
                 data={"found": answer.found, "citations": citations},
+                sources=cited_sources(result["messages"], citations),
             )
         except TimeoutError as error:
             logger.warning("%s timed out after %ss", knowledge_agent.name, specialist_timeout_s)

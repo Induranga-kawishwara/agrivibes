@@ -6,6 +6,7 @@ then runs `answer`, which waits for the backend (up to two minutes) and fills th
 
 import json
 import logging
+import time
 
 import gradio as gr
 
@@ -23,7 +24,7 @@ logger.setLevel(logging.INFO)
 
 def log_turn(**fields) -> None:
     """Writes one chat turn to the log as a single JSON line."""
-    logger.info(json.dumps({"event": "chat_turn", "farmer_id": settings.FARMER_ID, **fields}))
+    logger.info(json.dumps({"event": "chat_turn", "farmer_id": settings.FARMER_ID} | fields))
 
 
 def ask(text: str, turns: list[Turn]):
@@ -39,11 +40,16 @@ def suggest(turns: list[Turn], event: gr.SelectData):
     return ask(event.value["text"], turns)
 
 
-def answer(question: str, thread_id: str | None, turns: list[Turn]):
-    """Sends the question to POST /chat and fills the chat, the header and the sidebar."""
+def answer(question: str, thread_id: str | None, turns: list[Turn], farmer: str | None = None):
+    """Sends the question to POST /chat and fills the chat, the header and the sidebar.
+
+    `farmer` is the demo farmer picked in the sidebar, in lesson2 mode only.
+    """
     thread_id = thread_id or None  # the hidden textbox holds "" for a new conversation
+    who = {"user_id": farmer} if farmer and settings.BACKEND_MODE == "lesson2" else {}
+    started = time.monotonic()
     try:
-        reply = client.agrivibe.chat(question, thread_id)
+        reply = client.agrivibe.chat(question, thread_id, **who)
     except ConversationNotFound as error:
         log_turn(thread_id=thread_id, status="not_found")
         return messages.chat_messages([], failed=(question, str(error))), None, [], header_for([]), thread_list(None)
@@ -51,7 +57,10 @@ def answer(question: str, thread_id: str | None, turns: list[Turn]):
         log_turn(thread_id=thread_id, status="error", error=repr(error.__cause__))
         return messages.chat_messages(turns, failed=(question, str(error))), thread_id, turns, gr.skip(), gr.skip()
 
+    if not reply.seconds:  # this backend does not time the turn, so the page does
+        reply = reply.model_copy(update={"seconds": time.monotonic() - started})
     log_turn(
+        **({"farmer_id": farmer} if who else {}),
         thread_id=reply.thread_id,
         status="ok",
         seconds=reply.seconds,

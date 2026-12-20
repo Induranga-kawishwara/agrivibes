@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from agrivibe.models.knowledge import Source
+
 
 class ChatRequest(BaseModel):
     """A message from the farmer to AgriVibe."""
@@ -56,6 +58,10 @@ class ChatResponse(BaseModel):
     guardrails: list[str] = Field(
         default_factory=list,
         description="Guardrails that fired on this turn, and tool_error when a tool failed (Lesson 3).",
+    )
+    sources: list[Source] = Field(
+        default_factory=list,
+        description="The passages the knowledge agent cites, with document id, effective date and status (Case 6).",
     )
     missing: list[str] = Field(
         default_factory=list,

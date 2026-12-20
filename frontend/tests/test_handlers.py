@@ -241,3 +241,15 @@ def test_feedback_on_a_thought_or_an_untraced_reply_sends_nothing(fake):
     chat.feedback(turns, like(0))
 
     assert fake_client.calls == []
+
+
+def test_the_picked_demo_farmer_is_sent_in_lesson2_mode_only(fake, monkeypatch):
+    sent = []
+    fake_client = fake(reply=REPLY)
+    fake_client.chat = lambda message, thread_id=None, user_id=None: sent.append(user_id) or REPLY
+
+    chat.answer("Hi", None, [], "farmer-102")
+    monkeypatch.setattr("settings.BACKEND_MODE", "lesson2")
+    chat.answer("Hi", None, [], "farmer-102")
+
+    assert sent == [None, "farmer-102"]

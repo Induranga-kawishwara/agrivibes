@@ -22,3 +22,13 @@ def test_a_turn_knows_its_field_and_every_source_it_cited():
     )
     assert turn.field_id == "SL-PADDY-MINNERIYA" and turn.sources == [passage]
     assert Turn(message="Hi", answer="Hello.", tools_called=[]).field_id is None
+
+
+def test_sources_are_read_from_the_top_level_of_a_chat_reply():
+    from api.models import ChatReply
+
+    reply = ChatReply.model_validate({
+        "thread_id": "t", "message": "Q", "answer": "A [x-1a2b3c-0]", "tools_called": [],
+        "sources": [{"id": "x-1a2b3c-0", "source": "x.pdf", "page": 1, "text": "", "category": "policy"}],
+    })
+    assert [source.id for source in reply.sources] == ["x-1a2b3c-0"]

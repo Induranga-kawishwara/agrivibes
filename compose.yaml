@@ -47,6 +47,7 @@ services:
     environment:
       AGRIVIBE_API: http://backend:8000
       AGRIVIBE_BACKEND_MODE: lesson2
+      AGRIVIBE_DEMO_FARMERS: ${AGRIVIBE_DEMO_FARMERS:-farmer-101,farmer-102}
       AGRIVIBE_TIMEOUT: "180"
     depends_on:
       backend:
